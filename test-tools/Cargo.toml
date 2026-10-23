@@ -1,0 +1,21 @@
+[package]
+name = "rbmt-test-tools"
+version = "0.1.0"
+authors = ["Renato Britto <renatobritto@protonmail.com>"]
+description = "Test tooling for rust-bitcoin crates"
+repository = "https://git.rust-bitcoin.org/rust-bitcoin/rust-bitcoin-maintainer-tools"
+keywords = ["testing"]
+categories = ["development-tools::testing"]
+license = "MIT OR Apache-2.0"
+edition = "2021"
+rust-version = "1.63.0"
+
+# This is not a member of the root workspace because its MSRV is lower.
+[workspace]
+
+[lib]
+name = "test_tools"
+
+[workspace.metadata.rbmt.toolchains]
+nightly = "nightly-2026-11-22"
+stable = "1.100.0"
