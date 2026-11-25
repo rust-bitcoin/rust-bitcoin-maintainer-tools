@@ -90,6 +90,27 @@ fn api_no_leak_passes() {
 }
 
 #[test]
+fn api_no_print_skips_listing() {
+    let _state = WORKSPACE_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let sh = Shell::new().unwrap();
+
+    let output = cmd!(sh, "cargo rbmt api -p api-no-leak").ignore_status().output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("--- api-no-leak API (all-features)"));
+
+    let output =
+        cmd!(sh, "cargo rbmt api -p api-no-leak --no-print").ignore_status().output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(!stdout.contains("--- api-no-leak API"));
+
+    let status =
+        cmd!(sh, "cargo rbmt api -p api-leaky --no-print").ignore_status().output().unwrap().status;
+    assert_eq!(status.code(), Some(3));
+}
+
+#[test]
 fn api_diff_detected() {
     let _state = WORKSPACE_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let sh = Shell::new().unwrap();
