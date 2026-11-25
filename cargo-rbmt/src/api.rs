@@ -274,8 +274,9 @@ pub enum ApiOutcome {
 ///
 /// * `lockfile` - Optional lockfile variant to use.
 /// * `packages` - Optional list of packages to check. If empty, checks all packages in the workspace.
-/// * `baseline` - Git ref for baseline diff comparison. When not provided, outputs APIs to stdout.
+/// * `baseline` - Git ref for baseline diff comparison. When not provided, outputs APIs to stdout if `print` is set.
 /// * `snapshot` - Whether to generate API snapshot files to disk.
+/// * `print` - Whether to output the current APIs to stdout.
 ///
 /// # Returns
 ///
@@ -289,6 +290,7 @@ pub fn run(
     packages: &[String],
     baseline: Option<&str>,
     snapshot: bool,
+    print: bool,
 ) -> Result<ApiOutcome, Box<dyn std::error::Error>> {
     let lockfile = if let Some(lockfile) = lockfile { lockfile } else { LockFile::max(sh)? };
     let packages = get_workspace_packages(sh, packages)?;
@@ -354,7 +356,7 @@ pub fn run(
             if let Some(package_diff) = check_baseline(sh, &package, baseline, current)? {
                 package_diffs.push(package_diff);
             }
-        } else {
+        } else if print {
             package_apis.push((package.name, current));
         }
     }
@@ -364,7 +366,7 @@ pub fn run(
     }
 
     // Output all APIs by default.
-    if baseline.is_none() {
+    if baseline.is_none() && print {
         progress.disable();
         for (package_name, feature_apis) in package_apis {
             for (feature_config, entry) in feature_apis {
