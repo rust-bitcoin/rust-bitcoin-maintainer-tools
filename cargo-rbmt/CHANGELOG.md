@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+* Add `--no-print` flag to `api` to skip printing the current APIs to stdout.
+
 ## [0.5.6] - 2026-11-23
 
 * [BREAKING] Simplify `prerelease`: remove `--force` flag and `prerelease.enabled` config; make `--baseline` optional. Without `--baseline`, checks run on all packages unconditionally. With `--baseline <ref>`, only packages with a version bump since `<ref>` are checked.

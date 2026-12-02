@@ -74,6 +74,9 @@ enum Commands {
         /// Write API snapshot files.
         #[arg(long)]
         snapshot: bool,
+        /// Do not print the current APIs to stdout.
+        #[arg(long = "no-print", action = clap::ArgAction::SetFalse)]
+        print: bool,
     },
     /// Format files using rustfmt with the nightly toolchain.
     Fmt {
@@ -225,8 +228,8 @@ fn main() {
 
     match cli.command {
         Commands::Version => println!("cargo-rbmt {}", env!("RBMT_BUILD_VERSION")),
-        Commands::Api { lockfile, baseline, snapshot } =>
-            match api::run(&sh, lockfile, &cli.packages, baseline.as_deref(), snapshot) {
+        Commands::Api { lockfile, baseline, snapshot, print } =>
+            match api::run(&sh, lockfile, &cli.packages, baseline.as_deref(), snapshot, print) {
                 Ok(api::ApiOutcome::Success) => {}
                 Ok(api::ApiOutcome::DiffDetected(e)) => {
                     eprintln!("{}", e);
