@@ -131,3 +131,24 @@ fn api_diff_detected() {
         .status;
     assert_eq!(status.code(), Some(2));
 }
+
+#[test]
+fn api_private_change_passes() {
+    let _state = WORKSPACE_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let sh = Shell::new().unwrap();
+    let _branch = TempBranchGuard::new(&sh).unwrap();
+
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("api-diff/src/private_field.rs");
+    let content = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, content.replace("usize", "Vec<u8>")).unwrap();
+
+    cmd!(sh, "git add {path}").quiet().output().unwrap();
+    cmd!(sh, "git -c user.name='RBMT Bot' -c user.email='bot@example.com' commit -m 'temp: change private field for api test'").quiet().output().unwrap();
+
+    let status = cmd!(sh, "cargo rbmt api -p api-diff --baseline HEAD~1")
+        .ignore_status()
+        .output()
+        .unwrap()
+        .status;
+    assert_eq!(status.code(), Some(0));
+}

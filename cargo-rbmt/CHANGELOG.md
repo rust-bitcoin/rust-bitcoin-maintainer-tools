@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 * Add `--no-print` flag to `api` to skip printing the current APIs to stdout.
+* `api` no longer reports private changes as API diffs on nightlies from 2026-11-28 on.
 
 ## [0.5.6] - 2026-11-23
 

@@ -411,7 +411,19 @@ fn get_package_apis(
         for arg in config.cargo_args() {
             cmd = cmd.arg(arg);
         }
-        cmd = cmd.args(["--", "-Z", "unstable-options", "--output-format", "json"]);
+        // Nightly turns the next trait solver on everywhere, and with it rustdoc copies field
+        // types into auto trait bounds, `Inner<T>: Send` instead of `T: Send`, which puts
+        // private types in the API output. Limiting the next solver to coherence, as stable
+        // does, brings back the old bounds. cargo-public-api passes the same flag.
+        // This may be removed once rust-lang/rust issue 162274 is fixed.
+        cmd = cmd.args([
+            "--",
+            "-Z",
+            "unstable-options",
+            "--output-format",
+            "json",
+            "-Znext-solver=coherence",
+        ]);
         cmd.env("RUSTDOCFLAGS", RUSTDOCFLAGS_ALLOW_BROKEN_LINKS).run_with_capture()?;
 
         // Change back to workspace root and parse JSON.

@@ -5,7 +5,7 @@ package hosts integration tests (in `tests/`) that run the subcommand against
 these fixtures and assert on the exit code. Run them with `cargo test`.
 
 * `api-diff`: lean package with a known API change vs a synthetic baseline; exercises the
-  diff-detection path (exit 2).
+  diff-detection path (exit 2), and a private field change, which is not a diff (exit 0).
 * `api-leaky`: Package whose public API leaks a private dependency through
   return types, generics, and type aliases; exercises the identifier-based leak
   check (exit 3).
