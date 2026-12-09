@@ -6,4 +6,8 @@
 
 #![no_std]
 
+extern crate alloc;
+
+#[doc(hidden)]
+pub mod decided;
 pub mod trait_probe;

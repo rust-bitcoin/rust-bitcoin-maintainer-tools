@@ -25,3 +25,22 @@ api!(all, assert_implements, Clone);
 api!(errors, assert_implements, std::error::Error);
 api!(all, assert_does_not_implement, Default, except = [Weight]);
 ```
+
+The macro has a second form, which checks one trait on every type in a single test. You list the traits with their supertraits in `traits`, then say for each group whether its types implement the trait. The test fails if a type is not in any entry. The exception is a type whose answer a supertrait already fixes, such as `Clone` on a `Copy` type. You leave that type out, and an entry with only such types fails the test.
+
+```rust
+type_groups! {
+    $ api;
+    traits = [
+        Clone => (Clone),
+        Copy: Clone => (Copy),
+    ];
+    group values = [Height, Weight];
+    group errors = [ParseError];
+}
+
+api! { Copy;
+    values: implements;
+    errors: does_not_implement;
+}
+```

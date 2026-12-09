@@ -42,6 +42,9 @@
 //! assert_implements!(Height, Send);
 //! assert_does_not_implement!(ParseError, Default);
 //! ```
+//!
+//! The macro that [`type_groups!`](crate::type_groups) defines can also decide one trait for
+//! every type of the groups. The answers that a supertrait forces are left out of the decision.
 
 /// Returns whether `$type` implements `$trait`.
 ///
@@ -49,7 +52,8 @@
 /// on `T`, not from the type that `T` ends up being.
 #[macro_export]
 macro_rules! implements {
-    ($type:ty, $trait:path) => {{
+    // The bound is any tokens that can follow `T:`, which is how the `traits` list gives it.
+    (@bound $type:ty, $($bound:tt)+) => {{
         struct Probe<T: ?Sized>(::core::marker::PhantomData<T>);
         trait Fallback {
             fn is_implemented(&self) -> bool { false }
@@ -58,10 +62,13 @@ macro_rules! implements {
         trait Specialized {
             fn is_implemented(&self) -> bool { true }
         }
-        impl<T: ?Sized + $trait> Specialized for &Probe<T> {}
+        impl<T: ?Sized + $($bound)+> Specialized for &Probe<T> {}
         // With `&&`, method lookup finds `Specialized` first when `T` implements the trait.
         (&&Probe::<$type>(::core::marker::PhantomData)).is_implemented()
     }};
+    ($type:ty, $trait:path) => {
+        $crate::implements!(@bound $type, $trait)
+    };
 }
 
 /// Asserts that `$type` implements `$trait`.
@@ -157,8 +164,67 @@ macro_rules! assert_group {
 /// ints!(unsigned, assert_does_not_implement, core::ops::Neg);
 /// ints!([u8, i8], assert_implements, Default);
 /// ```
+///
+/// # Trait decisions
+///
+/// With a `traits` list the new macro has a second form. It takes one trait and decides it for
+/// every type of the groups. Each line of the list has a name, the supertraits and the bound in
+/// parentheses. The bound can be anything that is valid after `T:`, a `for<'a>` bound included.
+/// Only one `type_groups!` in a module can have a `traits` list.
+///
+/// ```
+/// # use test_tools::type_groups;
+/// #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// pub struct Height(u32);
+/// #[derive(Clone, PartialEq, Eq)]
+/// pub struct ParseError(String);
+///
+/// type_groups! {
+///     $ api;
+///     traits = [
+///         Clone => (Clone),
+///         Copy: Clone => (Copy),
+///         Eq: PartialEq => (Eq),
+///         Ord: Eq + PartialOrd => (Ord),
+///         PartialEq => (PartialEq),
+///         PartialOrd: PartialEq => (PartialOrd),
+///     ];
+///     group values = [Height];
+///     group errors = [ParseError];
+/// }
+///
+/// api! { Copy;
+///     values: implements;
+///     errors: does_not_implement;
+/// }
+/// // `Copy` forces `Clone` on `Height`, so only `ParseError` is a decision.
+/// api! { Clone;
+///     errors: implements;
+/// }
+/// api! { Ord;
+///     values: follows PartialOrd;
+/// }
+/// ```
+///
+/// An entry is `implements`, `does_not_implement` or `follows Other`. With `follows`, each type
+/// is expected to implement the trait only if it implements `Other`. The types in
+/// `except = [..]` are expected to do the opposite.
+///
+/// The supertraits tell which answers are not decisions. A `Copy` type has to be `Clone` and a
+/// type without `PartialEq` cannot be `Eq`, so those answers are forced. The test fails if a
+/// type is decided twice, if a type is not decided and its answer is not forced, or if every
+/// type of an entry has a forced answer.
 #[macro_export]
 macro_rules! type_groups {
+    // With a `traits` list, also define what the decision form needs.
+    (
+        $d:tt $name:ident;
+        traits = [$($traits:tt)*];
+        $($groups:tt)+
+    ) => {
+        $crate::decision_items! { $d [$($traits)*] $($groups)+ }
+        $crate::type_groups! { $d $name; $($groups)+ }
+    };
     (
         // A literal `$`, then the name of the macro to generate.
         $d:tt $name:ident;
@@ -168,6 +234,31 @@ macro_rules! type_groups {
         $(union $union:ident = $($part:ident)|+;)*
     ) => {
         macro_rules! $name {
+            // No entries left.
+            (@entries $d decided:ident;) => {};
+            // Take the next entry and resolve its group.
+            (
+                @entries $d decided:ident;
+                $d group:ident : follows $d lead:ident $d(except = $d except:tt)? ;
+                $d($d rest:tt)*
+            ) => {
+                $name!(
+                    @collect [$d group] [] , @decide $d decided, follows $d lead, [$d($d except)?]
+                );
+                $name!(@entries $d decided; $d($d rest)*);
+            };
+            (
+                @entries $d decided:ident;
+                $d group:ident : $d mode:ident $d(except = $d except:tt)? ;
+                $d($d rest:tt)*
+            ) => {
+                $name!(@collect [$d group] [] , @decide $d decided, $d mode, [$d($d except)?]);
+                $name!(@entries $d decided; $d($d rest)*);
+            };
+            // No names left in an entry, pass the types to `decide_entry!`.
+            (@collect [] [$d($d ty:tt)*] , @decide $d($d rest:tt)*) => {
+                $crate::decide_entry!([$d($d ty)*], $d($d rest)*)
+            };
             // No names left, pass the types to `assert_group!`.
             (@collect [] [$d($d ty:tt)*] $d($d rest:tt)*) => {
                 $crate::assert_group!([$d($d ty)*] $d($d rest)*)
@@ -184,6 +275,16 @@ macro_rules! type_groups {
             $((@resolve $union [$d($d names:ident)*] $d types:tt $d($d rest:tt)*) => {
                 $name!(@collect [$($part)+ $d($d names)*] $d types $d($d rest)*)
             };)*
+            // Decides one trait over the entries, then checks every type left without a decision.
+            ($d trait_name:ident; $d($d body:tt)*) => {{
+                let mut decided = $crate::decided::Decided::new(
+                    stringify!($d trait_name),
+                    probe_table_of,
+                    supertraits,
+                );
+                $name!(@entries decided; $d($d body)*);
+                decided.finish(all_types());
+            }};
             // An explicit list of types.
             ([$d($d ty:tt)*], $d($d rest:tt)*) => {
                 $crate::assert_group!([$d($d ty)*], $d($d rest)*)
@@ -193,5 +294,68 @@ macro_rules! type_groups {
                 $name!(@collect [$d group] [] , $d($d rest)*)
             };
         }
+    };
+}
+
+/// Defines the functions that the decision form calls, from the `traits` list and the groups.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! decision_items {
+    (
+        // A literal `$`, then each trait with its supertraits and its bound.
+        $d:tt [$(
+            $(#[$attr:meta])* $trait_name:ident $(: $($sup:ident $(+)?)+)? => ($($bound:tt)+)
+        ),* $(,)?]
+        $(group $group:ident = [$($ty:ty),+ $(,)?];)+
+        $(union $union:ident = $($part:ident)|+;)*
+    ) => {
+        /// Returns the supertraits of a trait, as the `traits` list gives them.
+        #[allow(dead_code)]
+        fn supertraits(trait_name: &str) -> &'static [&'static str] {
+            match trait_name {
+                $($(#[$attr])* stringify!($trait_name) => &[$($(stringify!($sup)),+)?],)*
+                _ => &[],
+            }
+        }
+
+        /// Probes a type for every trait of the list.
+        macro_rules! probe_table {
+            ($d t:ty) => {{
+                let mut table = $crate::decided::Table::new();
+                $($(#[$attr])* table.push((
+                    stringify!($trait_name),
+                    $crate::implements!(@bound $d t, $($bound)+),
+                ));)*
+                table
+            }};
+        }
+
+        /// Probes a type of the groups, by name, for every trait of the list.
+        #[allow(dead_code)]
+        fn probe_table_of(type_name: &str) -> $crate::decided::Table {
+            $($(if $crate::decided::same(type_name, stringify!($ty)) {
+                return probe_table!($ty);
+            })+)+
+            panic!("{} is not in any group", type_name)
+        }
+
+        /// Returns every type of the groups.
+        #[allow(dead_code)]
+        fn all_types() -> &'static [&'static str] { &[$($(stringify!($ty),)+)+] }
+    };
+}
+
+/// Passes one resolved entry to `Decided`. The exceptions come as `[]` or `[[..]]`.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! decide_entry {
+    ([$($ty:ty),+ $(,)?], $decided:ident, follows $lead:ident, [$([$($ex:ty),* $(,)?])?]) => {
+        $decided.follows(stringify!($lead), &[$(stringify!($ty)),+], &[$($(stringify!($ex)),*)?])
+    };
+    ([$($ty:ty),+ $(,)?], $decided:ident, implements, [$([$($ex:ty),* $(,)?])?]) => {
+        $decided.group(true, &[$(stringify!($ty)),+], &[$($(stringify!($ex)),*)?])
+    };
+    ([$($ty:ty),+ $(,)?], $decided:ident, does_not_implement, [$([$($ex:ty),* $(,)?])?]) => {
+        $decided.group(false, &[$(stringify!($ty)),+], &[$($(stringify!($ex)),*)?])
     };
 }
