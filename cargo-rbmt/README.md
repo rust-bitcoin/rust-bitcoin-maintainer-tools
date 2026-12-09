@@ -165,14 +165,7 @@ cargo rbmt lock
 cargo rbmt lock --lockfiles minimal,maximum,recent
 ```
 
-The `lock` command operates on the workspace it is run in. Nested workspaces (e.g. embedded test crates excluded from the main workspace) declare and maintain their own lockfiles by running `cargo rbmt lock` from their own directory.
-
-```bash
-# Generate lockfiles for the current workspace.
-cargo rbmt lock
-# Generate lockfiles for a nested workspace.
-(cd fuzz && cargo rbmt lock)
-```
+The `lock` command operates on the workspace it is run in, and also recursively discovers and updates every independent workspace root (sub-workspaces with their own `Cargo.toml`) in the repository. Sub-workspaces opt-out by setting `rbmt.lock.lockfiles = []`.
 
 When you specify `--lockfile`, the tool copies that lockfile to `Cargo.lock` before running the command. This allows you to test your code against different dependency version constraints.
 

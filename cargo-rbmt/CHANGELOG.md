@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+* `lock` now recursively processes every independent workspace root in the repository, assumes all subworkspaces have managed lockfiles. A workspace can opt-out by setting `rbmt.lock.lockfiles = []`.
 * Add `--no-print` flag to `api` to skip printing the current APIs to stdout.
 * `api` no longer reports private changes as API diffs on nightlies from 2026-11-28 on.
 
