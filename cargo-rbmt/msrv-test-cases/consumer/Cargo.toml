@@ -8,6 +8,9 @@ edition = "2021"
 rust-version = "1.60.0"
 publish = false
 
+[package.metadata.rbmt.lock]
+lockfiles = []
+
 [dependencies]
 higher-msrv-dep = { path = "../higher-msrv-dep", optional = true }
 
