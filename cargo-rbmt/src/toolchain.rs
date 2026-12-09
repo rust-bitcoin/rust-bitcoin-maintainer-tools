@@ -324,7 +324,9 @@ pub fn install_toolchain(
         install_cmd = install_cmd.arg("--no-update");
     }
 
-    install_cmd.run_with_capture()?;
+    // rustup prints progress to stdout, discard it to keep stdout clean
+    // for commands like `api` that print their own output.
+    install_cmd.ignore_stdout().run_with_capture()?;
     Ok(())
 }
 
