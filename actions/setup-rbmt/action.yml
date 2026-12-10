@@ -2,6 +2,12 @@ name: 'Setup rbmt'
 description: |
   Install cargo-rbmt, external tools, and toolchains.
 
+inputs:
+  workspace-directory:
+    description: 'Cargo workspace directory to run rbmt commands from (defaults to repository root)'
+    required: false
+    default: '.'
+
 runs:
   using: "composite"
   steps:
@@ -13,9 +19,11 @@ runs:
     # if it doesn't match the pinned rbmt version of the workspace.
     - name: Sync pinned external tools (including cargo-rbmt)
       shell: bash
+      working-directory: ${{ inputs.workspace-directory }}
       run: cargo rbmt --ignore-rbmt-version tools
     # --force ensures all components of a toolchain are installed, even when a toolchain
     # already exists on a system (e.g. ensure the no-std target is installed).
     - name: Install toolchains
       shell: bash
+      working-directory: ${{ inputs.workspace-directory }}
       run: cargo rbmt toolchains --force
