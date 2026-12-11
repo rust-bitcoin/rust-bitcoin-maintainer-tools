@@ -82,9 +82,9 @@ impl CmdExt for Cmd<'_> {
         }
 
         // In quiet/progress modes, capture output and only show on failure.
-        self.set_ignore_stdout(false);
-        self.set_ignore_stderr(false);
         self.set_ignore_status(true);
+        // Recover any previously ignored stderr for debugging.
+        self.set_ignore_stderr(false);
 
         let output = self.output()?;
 
