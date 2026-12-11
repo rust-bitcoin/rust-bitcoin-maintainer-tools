@@ -30,6 +30,13 @@ jobs:
           if git add . && git commit -m "Update tools"; then
             echo "TOOL_UPDATE=true" >> $FORGEJO_ENV
           fi
+      - name: Update test-tools tools and commit
+        working-directory: test-tools
+        run: |
+          cargo rbmt --ignore-rbmt-version tools --update
+          if git add . && git commit -m "Update test-tools tools"; then
+            echo "TOOL_UPDATE=true" >> $FORGEJO_ENV
+          fi
       - name: Create pull request using agit
         if: ${{ env.TOOL_UPDATE == 'true' }}
         run: |
