@@ -5,6 +5,7 @@
 * `lock` now recursively processes every independent workspace root in the repository, assuming each sub-workspace wants its declared lockfiles managed. A workspace can opt-out by setting `rbmt.lock.lockfiles = []`.
 * `lock --lockfiles` is now a filter on each workspace's declared set rather than a global override.
 * `toolchains --update-nightly` and `--update-stable` now discover and update all workspace roots that declare the relevant toolchain.
+* `tools --update` now discovers and updates tools across all workspace roots that declare the relevant tools or an `rbmt.version` pin.
 * Add `--no-print` flag to `api` to skip printing the current APIs to stdout.
 * `api` no longer reports private changes as API diffs on nightlies from 2026-11-28 on.
 
