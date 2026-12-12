@@ -161,8 +161,8 @@ lockfiles = ["minimal", "maximum", "recent"]
 ```bash
 # Generate minimal and maximum (default when no lockfiles are configured).
 cargo rbmt lock
-# Override the configured lockfiles for a one-off run.
-cargo rbmt lock --lockfiles minimal,maximum,recent
+# Filter to only generate a subset of the declared lockfiles.
+cargo rbmt lock --lockfiles minimal
 ```
 
 The `lock` command operates on the workspace it is run in, and also recursively discovers and updates every independent workspace root (sub-workspaces with their own `Cargo.toml`) in the repository. Sub-workspaces opt-out by setting `rbmt.lock.lockfiles = []`.

@@ -14,7 +14,9 @@ use clap::ValueEnum;
 use xshell::Shell;
 
 use crate::cleanup;
-use crate::environment::{get_sub_workspace_dirs, get_workspace_root, CmdExt, ProgressGuard, WorkspaceManifest};
+use crate::environment::{
+    get_sub_workspace_dirs, get_workspace_root, CmdExt, ProgressGuard, WorkspaceManifest,
+};
 use crate::toolchain::{prepare_toolchain, Toolchain};
 
 /// The standard Cargo lockfile name.
@@ -260,7 +262,8 @@ impl LockConfig {
 ///
 /// # Arguments
 ///
-/// * `cli_lockfiles` - Lockfile types to generate (minimal, maximum, recent), overriding config.
+/// * `cli_lockfiles` - When set, only these lockfile types are generated (filtering each
+///   workspace's declared set). When `None`, each workspace generates its full declared set.
 pub fn run(
     sh: &Shell,
     cli_lockfiles: Option<&Vec<GeneratableLockFile>>,
@@ -274,9 +277,10 @@ pub fn run(
     workspace_dirs.extend(get_sub_workspace_dirs(sh, &workspace_root));
 
     for dir in &workspace_dirs {
-        let lockfiles = match cli_lockfiles {
-            Some(lockfiles) => lockfiles.clone(),
-            None => LockConfig::load(dir)?.lockfiles,
+        let declared = LockConfig::load(dir)?.lockfiles;
+        let lockfiles: Vec<_> = match cli_lockfiles {
+            Some(filter) => declared.into_iter().filter(|l| filter.contains(l)).collect(),
+            None => declared,
         };
         update_workspace_lockfiles(sh, dir, &lockfiles)?;
     }
