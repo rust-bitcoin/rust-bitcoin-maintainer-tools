@@ -43,6 +43,13 @@ jobs:
           if git add . && git commit -m "Update stable toolchain"; then
             echo "TOOLCHAIN_UPDATE=true" >> $FORGEJO_ENV
           fi
+      - name: Update test-tools toolchains and commit
+        working-directory: test-tools
+        run: |
+          cargo rbmt toolchains --update-nightly --update-stable
+          if git add . && git commit -m "Update test-tools toolchains"; then
+            echo "TOOLCHAIN_UPDATE=true" >> $FORGEJO_ENV
+          fi
       - name: Create pull request using agit
         if: ${{ env.TOOLCHAIN_UPDATE == 'true' }}
         run: |

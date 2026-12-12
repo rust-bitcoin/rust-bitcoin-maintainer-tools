@@ -1,0 +1,42 @@
+name: Test tools CI
+
+# The `test-tools` package is not a member of the root workspace, so every step runs in its directory.
+# The setup-rbmt action installs the cargo-rbmt version pinned in the `test-tools` manifest.
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+
+defaults:
+  run:
+    working-directory: test-tools
+
+jobs:
+  lints:
+    runs-on: debian-trixie
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@0c366fd6a839edf440554fa01a7085ccba70ac98 # v6
+        with:
+          persist-credentials: false
+      - uses: ./actions/setup-rbmt
+        with:
+          workspace-directory: test-tools
+      - run: cargo rbmt lint --lockfile existing
+      - run: cargo rbmt docs --lockfile existing
+      - run: cargo rbmt fmt --check
+
+  tests:
+    runs-on: debian-trixie
+    strategy:
+      matrix:
+        toolchain: [stable, msrv]
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@0c366fd6a839edf440554fa01a7085ccba70ac98 # v6
+        with:
+          persist-credentials: false
+      - uses: ./actions/setup-rbmt
+        with:
+          workspace-directory: test-tools
+      - name: Run tests
+        run: cargo rbmt test --lockfile existing --toolchain ${{ matrix.toolchain }}
