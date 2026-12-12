@@ -2,7 +2,7 @@
 
 use xshell::Shell;
 
-use crate::environment::ProgressGuard;
+use crate::environment::{get_sub_workspace_dirs, get_workspace_root, ProgressGuard};
 use crate::toolchain::{install_toolchain, Toolchain};
 
 /// Status string for toolchains that are not configured.
@@ -10,7 +10,9 @@ const NOT_CONFIGURED: &str = "(not configured)";
 
 /// Install configured toolchains nightly, stable, and MSRV.
 ///
-/// Optionally updates to latest `nightly` or `stable` version.
+/// Optionally updates to latest `nightly` or `stable` version. When updating,
+/// all independent workspace roots in the repository are discovered and updated.
+/// Only workspaces that declare the relevant toolchain are touched.
 ///
 /// When `msrv`, `nightly`, or `stable` is true, print the corresponding version
 /// to stdout and exit without installing any toolchains. If a requested version is
@@ -50,12 +52,20 @@ pub fn run(
         return Ok(());
     }
 
-    if update_nightly {
-        Toolchain::Nightly.update_version(sh)?;
-    }
+    if update_nightly || update_stable {
+        let workspace_root = get_workspace_root(sh)?;
+        let mut workspace_dirs = vec![workspace_root.clone()];
+        workspace_dirs.extend(get_sub_workspace_dirs(sh, &workspace_root));
 
-    if update_stable {
-        Toolchain::Stable.update_version(sh)?;
+        for dir in &workspace_dirs {
+            let _dir = sh.push_dir(dir);
+            if update_nightly && Toolchain::Nightly.try_read_version(sh).is_some() {
+                Toolchain::Nightly.update_version(sh)?;
+            }
+            if update_stable && Toolchain::Stable.try_read_version(sh).is_some() {
+                Toolchain::Stable.update_version(sh)?;
+            }
+        }
     }
 
     let nightly_status = if let Some(version) = Toolchain::Nightly.try_read_version(sh) {

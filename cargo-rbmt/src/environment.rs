@@ -11,10 +11,12 @@ use xshell::{Cmd, Shell};
 const LOG_LEVEL_ENV_VAR: &str = "RBMT_LOG_LEVEL";
 /// Progress message output symbols (flair).
 pub const PROGRESS_SYMBOLS: &[&str] = &["b", "B", "$", "#"];
-
 /// Cargo metadata `target.kind` values for library targets, regardless of
 /// crate-type. `cargo rustdoc --lib` works on all of these.
 pub const LIB_KINDS: &[&str] = &["lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"];
+
+/// Null-byte record delimiter used by `git ls-files -z`.
+const GIT_LS_FILES_DELIM: char = '\0';
 
 /// Controls how much output is shown during command execution.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -359,6 +361,31 @@ pub fn get_workspace_root(sh: &Shell) -> Result<PathBuf, Box<dyn std::error::Err
     let json: serde_json::Value = serde_json::from_str(&metadata)?;
     let root = json["workspace_root"].as_str().ok_or("Missing workspace_root in cargo metadata")?;
     Ok(PathBuf::from(root))
+}
+
+/// Find every independent workspace root below `workspace_root`.
+///
+/// Uses `git ls-files` to find tracked manifest `Cargo.toml` files and checks
+/// each with `cargo metadata` to determine whether it is an independent
+/// workspace root (i.e. its workspace root is itself, not an ancestor).
+pub(crate) fn get_sub_workspace_dirs(sh: &Shell, workspace_root: &Path) -> Vec<PathBuf> {
+    let _dir = sh.push_dir(workspace_root);
+    let Ok(output) = rbmt_cmd!(sh, "git ls-files --cached -z -- .").read() else {
+        return Vec::new();
+    };
+
+    let mut dirs = Vec::new();
+    for path in output.split_terminator(GIT_LS_FILES_DELIM) {
+        let Some(sub_dir) = path.strip_suffix("/Cargo.toml") else { continue };
+        let dir = workspace_root.join(sub_dir);
+        let _dir = sh.push_dir(&dir);
+        if let Ok(root) = get_workspace_root(sh) {
+            if root == dir {
+                dirs.push(dir);
+            }
+        }
+    }
+    dirs
 }
 
 /// Get the cargo target directory from metadata.
