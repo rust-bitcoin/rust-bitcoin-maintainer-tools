@@ -274,7 +274,7 @@ fn main() {
                 process::exit(1);
             },
         Commands::Lock { lockfiles } =>
-            if let Err(e) = lock::run(&sh, lockfiles) {
+            if let Err(e) = lock::run(&sh, lockfiles.as_ref()) {
                 eprintln!("Error updating lockfiles: {}", e);
                 process::exit(1);
             },

@@ -21,6 +21,8 @@ use crate::toolchain::{prepare_toolchain, Toolchain};
 const CARGO_LOCK: &str = "Cargo.lock";
 /// The temporary backup file for Cargo.lock.
 const CARGO_LOCK_BACKUP: &str = "Cargo.lock.backup";
+/// Null-byte record delimiter used by `git ls-files -z`.
+const GIT_LS_FILES_DELIM: char = '\0';
 
 /// RAII guard that backs up and restores the original Cargo.lock.
 ///
@@ -263,29 +265,65 @@ impl LockConfig {
 /// * `cli_lockfiles` - Lockfile types to generate (minimal, maximum, recent), overriding config.
 pub fn run(
     sh: &Shell,
-    cli_lockfiles: Option<Vec<GeneratableLockFile>>,
+    cli_lockfiles: Option<&Vec<GeneratableLockFile>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let _progress = ProgressGuard::new();
     prepare_toolchain(sh, Toolchain::Nightly)?;
 
     let workspace_root = get_workspace_root(sh)?;
-    rbmt_eprintln!("Updating lockfiles in: {}", workspace_root.display());
 
-    // CLI flag wins; otherwise use the workspace's declared lockfiles.
-    let lockfiles = if let Some(lockfiles) = cli_lockfiles {
-        lockfiles
-    } else {
-        LockConfig::load(&workspace_root)?.lockfiles
-    };
+    let mut workspace_dirs = vec![workspace_root.clone()];
+    workspace_dirs.extend(get_sub_workspace_dirs(sh, &workspace_root));
 
-    // Create guard to back up and ensure restoration, even on error.
-    let _lockfile_guard = LockFileGuard::new(sh)?;
-    for &lockfile in &lockfiles {
-        LockFile::from(lockfile).derive(sh)?;
+    for dir in &workspace_dirs {
+        let lockfiles = match cli_lockfiles {
+            Some(lockfiles) => lockfiles.clone(),
+            None => LockConfig::load(dir)?.lockfiles,
+        };
+        update_workspace_lockfiles(sh, dir, &lockfiles)?;
     }
 
     rbmt_eprintln!("Lockfiles updated successfully");
     Ok(())
+}
+
+/// Generate lockfiles in a workspace directory.
+fn update_workspace_lockfiles(
+    sh: &Shell,
+    dir: &Path,
+    lockfiles: &[GeneratableLockFile],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let _dir = sh.push_dir(dir);
+    rbmt_eprintln!("Updating lockfiles in: {}", dir.display());
+    let _guard = LockFileGuard::new(sh)?;
+    for &lockfile in lockfiles {
+        LockFile::from(lockfile).derive(sh)?;
+    }
+    Ok(())
+}
+
+/// Find every independent workspace root below `workspace_root`.
+///
+/// Uses `git ls-files` to find tracked manifest `Cargo.toml` files and checks
+/// each with `cargo metadata`.
+fn get_sub_workspace_dirs(sh: &Shell, workspace_root: &Path) -> Vec<PathBuf> {
+    let _dir = sh.push_dir(workspace_root);
+    let Ok(output) = rbmt_cmd!(sh, "git ls-files --cached -z -- .").read() else {
+        return Vec::new();
+    };
+
+    let mut dirs = Vec::new();
+    for path in output.split_terminator(GIT_LS_FILES_DELIM) {
+        let Some(sub_dir) = path.strip_suffix("/Cargo.toml") else { continue };
+        let dir = workspace_root.join(sub_dir);
+        let _dir = sh.push_dir(&dir);
+        if let Ok(root) = get_workspace_root(sh) {
+            if root == dir {
+                dirs.push(dir);
+            }
+        }
+    }
+    dirs
 }
 
 /// Derive a minimal versions lockfile.

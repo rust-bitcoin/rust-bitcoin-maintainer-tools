@@ -8,6 +8,9 @@ edition = "2021"
 rust-version = "1.70.0"
 publish = false
 
+[package.metadata.rbmt.lock]
+lockfiles = []
+
 [dependencies]
 serde = { version = "1.0", optional = true }
 
