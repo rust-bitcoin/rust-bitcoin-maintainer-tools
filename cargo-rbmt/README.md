@@ -279,7 +279,7 @@ The combinations between these extremes (`stable/minimal`, `msrv/maximum`) are n
 
 ### toolchains
 
-The `toolchains` command installs the three required toolchains for `cargo-rbmt` commands, `nightly`, `stable`, and `MSRV`. `nightly` and `stable` Toolchain versions are read from the root manifest `Cargo.toml` of a repository. The `MSRV` is read from all the package manifests in a workspace. Workspaces must declare a single consistent MSRV across all packages. Workspaces with conflicting `rust-version` fields are not supported.
+The `toolchains` command installs the three required toolchains for `cargo-rbmt` commands, `nightly`, `stable`, and `MSRV`. `nightly` and `stable` versions are read from the current workspace's `Cargo.toml`. When updating, all independent workspace roots that declare the toolchain are updated (see `--update-nightly`/`--update-stable`). The `MSRV` is read from all the package manifests in a workspace. Workspaces must declare a single consistent MSRV across all packages. Workspaces with conflicting `rust-version` fields are not supported.
 
 > **NOTE:** This command requires `rustup` on the system, which is not the case for all other `cargo-rbmt` commands.
 
@@ -297,11 +297,11 @@ The current versions can be queried with the `--msrv`, `--stable`, or `--nightly
 cargo +$(cargo rbmt toolchains --nightly) test --features one-off
 ```
 
-The `--update-nightly` and `--update-stable` flags each install the corresponding floating toolchain, query its resolved version from `rustc`, and write the result to the appropriate version file before proceeding with the normal install and export.
+The `--update-nightly` and `--update-stable` flags each install the corresponding floating toolchain, query its resolved version from `rustc`, and write the result to the pinned version of every workspace that declares the toolchain (the root manifest and any independent sub-workspaces) before proceeding with the normal install and export.
 
 ### tools
 
-The `tools` command installs external cargo tools whose versions are pinned in the *root* `Cargo.toml` manifest. The preferred location is `[workspace.metadata.rbmt.tools]`. This also manages the version of rbmt itself if set at `workspace.metadata.rbmt.version`.
+The `tools` command installs external cargo tools whose versions are pinned in the current workspace's `Cargo.toml`. The preferred location is `[workspace.metadata.rbmt.tools]`. This also manages the version of rbmt itself if set at `workspace.metadata.rbmt.version`. When updating (`--update`), all independent workspace roots that declare tools or an `rbmt.version` pin are updated.
 
 > **Note:** Tools are installed via `cargo install`. Installing or updating a tool overwrites any previously installed version of that binary system-wide. If you rely on a specific version of a tool outside of this workflow, be aware that running `cargo rbmt tools` will replace it with the pinned version.
 
@@ -320,7 +320,7 @@ cargo rbmt tools
 # Install only a specific tool.
 cargo rbmt tools cargo-semver-checks
 
-# Install each tool at its latest version and update the pins in Cargo.toml.
+# Install each tool at its latest version and update the pins in every workspace that declares them.
 cargo rbmt tools --update
 
 # Update only a specific tool.
