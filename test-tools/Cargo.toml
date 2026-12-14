@@ -20,5 +20,5 @@ name = "test_tools"
 version = "0.5.6"
 
 [workspace.metadata.rbmt.toolchains]
-nightly = "nightly-2026-11-22"
-stable = "1.100.0"
+nightly = "nightly-2026-12-13"
+stable = "1.100.1"
