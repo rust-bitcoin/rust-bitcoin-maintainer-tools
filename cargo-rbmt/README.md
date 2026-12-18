@@ -50,7 +50,7 @@ Pin a specific version of `cargo-rbmt` by setting `rbmt.version` in the `[worksp
 
 ```toml
 [workspace.metadata]
-rbmt.version = "0.5.6"
+rbmt.version = "0.6.0"
 ```
 
 Two global flags control the behaviour on mismatch.
