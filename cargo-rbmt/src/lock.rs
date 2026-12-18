@@ -14,15 +14,15 @@ use clap::ValueEnum;
 use xshell::Shell;
 
 use crate::cleanup;
-use crate::environment::{get_workspace_root, CmdExt, ProgressGuard, WorkspaceManifest};
+use crate::environment::{
+    get_sub_workspace_dirs, get_workspace_root, CmdExt, ProgressGuard, WorkspaceManifest,
+};
 use crate::toolchain::{prepare_toolchain, Toolchain};
 
 /// The standard Cargo lockfile name.
 const CARGO_LOCK: &str = "Cargo.lock";
 /// The temporary backup file for Cargo.lock.
 const CARGO_LOCK_BACKUP: &str = "Cargo.lock.backup";
-/// Null-byte record delimiter used by `git ls-files -z`.
-const GIT_LS_FILES_DELIM: char = '\0';
 
 /// RAII guard that backs up and restores the original Cargo.lock.
 ///
@@ -262,7 +262,8 @@ impl LockConfig {
 ///
 /// # Arguments
 ///
-/// * `cli_lockfiles` - Lockfile types to generate (minimal, maximum, recent), overriding config.
+/// * `cli_lockfiles` - When set, only these lockfile types are generated (filtering each
+///   workspace's declared set). When `None`, each workspace generates its full declared set.
 pub fn run(
     sh: &Shell,
     cli_lockfiles: Option<&Vec<GeneratableLockFile>>,
@@ -276,9 +277,10 @@ pub fn run(
     workspace_dirs.extend(get_sub_workspace_dirs(sh, &workspace_root));
 
     for dir in &workspace_dirs {
-        let lockfiles = match cli_lockfiles {
-            Some(lockfiles) => lockfiles.clone(),
-            None => LockConfig::load(dir)?.lockfiles,
+        let declared = LockConfig::load(dir)?.lockfiles;
+        let lockfiles: Vec<_> = match cli_lockfiles {
+            Some(filter) => declared.into_iter().filter(|l| filter.contains(l)).collect(),
+            None => declared,
         };
         update_workspace_lockfiles(sh, dir, &lockfiles)?;
     }
@@ -300,30 +302,6 @@ fn update_workspace_lockfiles(
         LockFile::from(lockfile).derive(sh)?;
     }
     Ok(())
-}
-
-/// Find every independent workspace root below `workspace_root`.
-///
-/// Uses `git ls-files` to find tracked manifest `Cargo.toml` files and checks
-/// each with `cargo metadata`.
-fn get_sub_workspace_dirs(sh: &Shell, workspace_root: &Path) -> Vec<PathBuf> {
-    let _dir = sh.push_dir(workspace_root);
-    let Ok(output) = rbmt_cmd!(sh, "git ls-files --cached -z -- .").read() else {
-        return Vec::new();
-    };
-
-    let mut dirs = Vec::new();
-    for path in output.split_terminator(GIT_LS_FILES_DELIM) {
-        let Some(sub_dir) = path.strip_suffix("/Cargo.toml") else { continue };
-        let dir = workspace_root.join(sub_dir);
-        let _dir = sh.push_dir(&dir);
-        if let Ok(root) = get_workspace_root(sh) {
-            if root == dir {
-                dirs.push(dir);
-            }
-        }
-    }
-    dirs
 }
 
 /// Derive a minimal versions lockfile.

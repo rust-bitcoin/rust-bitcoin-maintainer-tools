@@ -34,11 +34,13 @@
 //! rbmt.tools = { zizmor = "1.23.1" }
 //! ```
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use xshell::Shell;
 
-use crate::environment::{get_workspace_root, CmdExt, ProgressGuard, WorkspaceManifest};
+use crate::environment::{
+    get_sub_workspace_dirs, get_workspace_root, CmdExt, ProgressGuard, WorkspaceManifest,
+};
 
 /// Filter name to include the cargo-rbmt version pin in a `tools` operation.
 pub const RBMT_NAME: &str = "cargo-rbmt";
@@ -61,21 +63,11 @@ enum ToolsLocation {
 /// Defaults to an empty tools map, `Workspace` location, and `None` rbmt
 /// version — suitable for bootstrapping when nothing is configured yet.
 #[derive(Default)]
-struct Tools {
+struct DeclaredTools {
     map: BTreeMap<String, String>,
     location: ToolsLocation,
     /// The pinned cargo-rbmt version if set.
     rbmt_version: Option<String>,
-}
-
-impl Tools {
-    /// Returns the TOML key path for error messages.
-    fn table_name(&self) -> &'static str {
-        match self.location {
-            ToolsLocation::Workspace => "[workspace.metadata.rbmt.tools]",
-            ToolsLocation::Package => "[package.metadata.rbmt.tools]",
-        }
-    }
 }
 
 #[derive(serde::Deserialize, Default)]
@@ -87,22 +79,22 @@ struct RbmtTable {
 /// Read tool pins and the rbmt version pin from the root `Cargo.toml`.
 ///
 /// Tries `[workspace.metadata.rbmt]` first, then falls back to
-/// `[package.metadata.rbmt]`. Returns default-empty `Tools` if neither is
+/// `[package.metadata.rbmt]`. Returns default-empty `DeclaredTools` if neither is
 /// present, so callers can still bootstrap an `rbmt.version` pin.
-fn read_tools(sh: &Shell) -> Result<Tools, Box<dyn std::error::Error>> {
+fn read_tools(sh: &Shell) -> Result<DeclaredTools, Box<dyn std::error::Error>> {
     let root = get_workspace_root(sh)?;
     let contents = std::fs::read_to_string(root.join("Cargo.toml"))?;
     let cargo_toml = toml::from_str::<WorkspaceManifest<RbmtTable>>(&contents)?;
 
     if let Some(map) = cargo_toml.workspace.metadata.rbmt.tools {
-        return Ok(Tools {
+        return Ok(DeclaredTools {
             map,
             location: ToolsLocation::Workspace,
             rbmt_version: cargo_toml.workspace.metadata.rbmt.version,
         });
     }
     if cargo_toml.workspace.metadata.rbmt.version.is_some() {
-        return Ok(Tools {
+        return Ok(DeclaredTools {
             map: BTreeMap::new(),
             location: ToolsLocation::Workspace,
             rbmt_version: cargo_toml.workspace.metadata.rbmt.version,
@@ -110,21 +102,21 @@ fn read_tools(sh: &Shell) -> Result<Tools, Box<dyn std::error::Error>> {
     }
 
     if let Some(map) = cargo_toml.package.metadata.rbmt.tools {
-        return Ok(Tools {
+        return Ok(DeclaredTools {
             map,
             location: ToolsLocation::Package,
             rbmt_version: cargo_toml.package.metadata.rbmt.version,
         });
     }
     if cargo_toml.package.metadata.rbmt.version.is_some() {
-        return Ok(Tools {
+        return Ok(DeclaredTools {
             map: BTreeMap::new(),
             location: ToolsLocation::Package,
             rbmt_version: cargo_toml.package.metadata.rbmt.version,
         });
     }
 
-    Ok(Tools::default())
+    Ok(DeclaredTools::default())
 }
 
 /// Write an updated version for a single tool into the appropriate metadata table.
@@ -244,44 +236,101 @@ fn update_tools(
     Ok(())
 }
 
-/// Parse the filter list into a filtered tools map and an `include_rbmt` flag.
-///
-/// `cargo-rbmt` is stripped from the filter and returned as `include_rbmt`.
-/// When the filter is empty before stripping, `include_rbmt` is true
-/// (defaults to "everything"). Unknown tool names are errors.
-fn select(
-    filter: &[String],
-    tools: &Tools,
-) -> Result<(BTreeMap<String, String>, bool), Box<dyn std::error::Error>> {
-    let include_rbmt = filter.is_empty() || filter.iter().any(|n| n == RBMT_NAME);
-    let tool_names: Vec<&String> = filter.iter().filter(|n| n.as_str() != RBMT_NAME).collect();
+/// A parsed `tools` command filter, what the user asked to operate on.
+enum Selection {
+    /// Operate on every declared tool plus the cargo-rbmt version pin.
+    All,
+    /// Operate on the named tools, plus the cargo-rbmt pin when requested.
+    Named {
+        /// Tool names to operate on.
+        requested: BTreeSet<String>,
+        /// Whether the cargo-rbmt itself is included.
+        include_rbmt: bool,
+    },
+}
 
-    for name in &tool_names {
-        if !tools.map.contains_key(*name) {
-            return Err(format!("'{}' is not in {}", name, tools.table_name()).into());
+impl Selection {
+    /// Parse the raw CLI filter into a selection.
+    fn parse(filter: &[String]) -> Self {
+        if filter.is_empty() {
+            return Self::All;
+        }
+        Self::Named {
+            requested: filter.iter().filter(|n| n.as_str() != RBMT_NAME).cloned().collect(),
+            include_rbmt: filter.iter().any(|n| n == RBMT_NAME),
         }
     }
 
-    let filtered = if tool_names.is_empty() {
-        tools.map.clone()
-    } else {
-        tools
-            .map
-            .iter()
-            .filter(|(name, _)| tool_names.contains(name))
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect()
-    };
+    /// Whether the cargo-rbmt version pin is part of the operation.
+    fn include_rbmt(&self) -> bool {
+        match self {
+            Self::All => true,
+            Self::Named { include_rbmt, .. } => *include_rbmt,
+        }
+    }
 
-    Ok((filtered, include_rbmt))
+    /// The subset of `declared` this selection names, or all of it when `All`.
+    fn select_tools(&self, declared: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+        match self {
+            Self::All => declared.clone(),
+            Self::Named { requested, .. } => declared
+                .iter()
+                .filter(|(name, _)| requested.contains(*name))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+        }
+    }
+
+    /// Validate selected tools for a single workspace.
+    fn validate_workspace(&self, tools: &DeclaredTools) -> Result<(), Box<dyn std::error::Error>> {
+        self.validate_workspaces(std::iter::once(tools))
+    }
+
+    /// Validate against the union of tool names and cargo-rbmt declared across
+    /// all discovered workspaces, erroring on any tool no workspace declares.
+    fn validate_workspaces<'a>(
+        &self,
+        workspaces: impl IntoIterator<Item = &'a DeclaredTools>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Self::Named { requested, include_rbmt } = self else {
+            return Ok(());
+        };
+
+        // Gather all tools declared in every workspace.
+        let declared: BTreeSet<&str> = workspaces
+            .into_iter()
+            .flat_map(|tools| {
+                tools
+                    .map
+                    .keys()
+                    .map(String::as_str)
+                    .chain(tools.rbmt_version.is_some().then_some(RBMT_NAME))
+            })
+            .collect();
+
+        // Find any unmatched selections.
+        let unmatched_tools = requested
+            .iter()
+            .map(String::as_str)
+            .chain(include_rbmt.then_some(RBMT_NAME))
+            .filter(|name| !declared.contains(*name))
+            .map(|n| format!("'{n}'"))
+            .collect::<Vec<_>>()
+            .join(", ");
+
+        if !unmatched_tools.is_empty() {
+            return Err(format!("no workspace declares: {}", unmatched_tools).into());
+        }
+
+        Ok(())
+    }
 }
 
 /// Install and manage pinned tools and the cargo-rbmt version itself.
 ///
 /// When `update` is false, each tool and cargo-rbmt are installed at their
-/// pinned versions. When `update` is true, each tool is installed at its latest
-/// version and the pins are updated in place, including the cargo-rbmt version
-/// pin.
+/// pinned versions from the root workspace only. When `update` is true, the
+/// root workspace and any sub-workspaces have tool versions updated in place.
 ///
 /// The filter controls which items are operated on. When empty, everything is
 /// included (all external tools plus cargo-rbmt). The special name
@@ -290,12 +339,36 @@ pub fn run(sh: &Shell, update: bool, filter: &[String]) -> Result<(), Box<dyn st
     let _progress = ProgressGuard::new();
     rbmt_eprintln!("Installing tools...");
 
-    let tools = read_tools(sh)?;
-    let (selected_tools, include_rbmt) = select(filter, &tools)?;
+    let selection = Selection::parse(filter);
 
-    if update {
-        update_tools(sh, &selected_tools, &tools.location)?;
-        if include_rbmt {
+    if !update {
+        // Install tools in root workspace only, with strict validation.
+        let tools = read_tools(sh)?;
+        selection.validate_workspace(&tools)?;
+        install_tools(sh, &selection.select_tools(&tools.map))?;
+        if selection.include_rbmt() {
+            if let Some(ref pin) = tools.rbmt_version {
+                install_tool(sh, RBMT_NAME, pin)?;
+            }
+        }
+        return Ok(());
+    }
+
+    // Read the tool configuration of every workspace root.
+    let workspace_root = get_workspace_root(sh)?;
+    let mut workspace_dirs = vec![workspace_root.clone()];
+    workspace_dirs.extend(get_sub_workspace_dirs(sh, &workspace_root));
+    let mut workspace_configs = Vec::new();
+    for dir in &workspace_dirs {
+        let _dir = sh.push_dir(dir);
+        workspace_configs.push(((*dir).clone(), read_tools(sh)?));
+    }
+    selection.validate_workspaces(workspace_configs.iter().map(|(_, tools)| tools))?;
+    // Update tools in each workspace.
+    for (dir, tools) in &workspace_configs {
+        let _dir = sh.push_dir(dir);
+        update_tools(sh, &selection.select_tools(&tools.map), &tools.location)?;
+        if selection.include_rbmt() {
             if let Some(ref pinned) = tools.rbmt_version {
                 let latest = install_tool_latest(sh, RBMT_NAME)?;
                 if pinned != &latest {
@@ -303,14 +376,68 @@ pub fn run(sh: &Shell, update: bool, filter: &[String]) -> Result<(), Box<dyn st
                 }
             }
         }
-    } else {
-        install_tools(sh, &selected_tools)?;
-        if include_rbmt {
-            if let Some(ref pin) = tools.rbmt_version {
-                install_tool(sh, RBMT_NAME, pin)?;
-            }
-        }
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn declared(map: &[(&str, &str)], rbmt_version: Option<&str>) -> DeclaredTools {
+        DeclaredTools {
+            map: map.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            location: ToolsLocation::Workspace,
+            rbmt_version: rbmt_version.map(str::to_string),
+        }
+    }
+
+    fn selection(filter: &[&str]) -> Selection {
+        Selection::parse(&filter.iter().map(ToString::to_string).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn validate_workspace_accepts_declared_tool() {
+        let workspace = declared(&[("zizmor", "1.0.0")], None);
+        assert!(selection(&["zizmor"]).validate_workspace(&workspace).is_ok());
+    }
+
+    #[test]
+    fn validate_workspace_rejects_unknown_tool() {
+        let workspace = declared(&[("zizmor", "1.0.0")], None);
+        assert!(selection(&["zizmore"]).validate_workspace(&workspace).is_err());
+    }
+
+    #[test]
+    fn validate_workspace_rejects_rbmt_when_undeclared() {
+        let workspace = declared(&[("zizmor", "1.0.0")], None);
+        assert!(selection(&[RBMT_NAME]).validate_workspace(&workspace).is_err());
+    }
+
+    #[test]
+    fn validate_workspaces_accepts_tool_declared_in_any_workspace() {
+        let a = declared(&[("zizmor", "1.0.0")], None);
+        let b = declared(&[("cargo-audit", "1.0.0")], None);
+        assert!(selection(&["zizmor"]).validate_workspaces(&[a, b]).is_ok());
+    }
+
+    #[test]
+    fn validate_workspaces_rejects_tool_declared_in_no_workspace() {
+        let a = declared(&[("zizmor", "1.0.0")], None);
+        assert!(selection(&["zizmore"]).validate_workspaces(&[a]).is_err());
+    }
+
+    #[test]
+    fn validate_workspaces_accepts_rbmt_from_any_workspace() {
+        let a = declared(&[("zizmor", "1.0.0")], None);
+        let b = declared(&[], Some("0.5.3"));
+        assert!(selection(&["zizmor", RBMT_NAME]).validate_workspaces(&[a, b]).is_ok());
+    }
+
+    #[test]
+    fn validate_workspaces_rejects_rbmt_when_undeclared() {
+        let a = declared(&[("zizmor", "1.0.0")], None);
+        assert!(selection(&[RBMT_NAME]).validate_workspaces(&[a]).is_err());
+    }
 }
