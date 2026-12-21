@@ -6,23 +6,23 @@
 //! destructors do not run when the process is terminated by a signal (e.g.
 //! Ctrl+C). Guards register a cleanup callback here. A single signal handler
 //! thread runs all registered callbacks in reverse registration order.
+//!
+//! Signal cleanup is a no-op on Windows.
 
+#[cfg(not(windows))]
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 #[cfg(not(windows))]
-use signal_hook::consts::SIGHUP;
-use signal_hook::consts::{SIGINT, SIGTERM};
+use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+#[cfg(not(windows))]
 use signal_hook::iterator::Signals;
 
 /// Signals that trigger cleanup: SIGINT (Ctrl+C) and SIGTERM (polite kill), plus SIGHUP (terminal
 /// hangup) on platforms that have it.
 #[cfg(not(windows))]
 const SIGNALS: &[i32] = &[SIGINT, SIGTERM, SIGHUP];
-/// Signals that trigger cleanup: SIGINT (Ctrl+C) and SIGTERM (polite kill).
-#[cfg(windows)]
-const SIGNALS: &[i32] = &[SIGINT, SIGTERM];
 
 /// A cleanup action run on signal termination.
 type Cleanup = Box<dyn FnOnce() + Send>;
@@ -67,6 +67,9 @@ pub fn register(cleanup: impl FnOnce() + Send + 'static) -> Registration {
 }
 
 /// Install the signal handler thread (once per process, best effort).
+///
+/// Not yet implemented on Windows.
+#[cfg(not(windows))]
 fn install_signal_handler() {
     static HANDLER: OnceLock<()> = OnceLock::new();
     HANDLER.get_or_init(|| {
@@ -90,3 +93,6 @@ fn install_signal_handler() {
         }
     });
 }
+
+#[cfg(windows)]
+fn install_signal_handler() {}
