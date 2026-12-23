@@ -17,7 +17,6 @@ path = "src/main.rs"
 
 [dependencies]
 xshell = "0.2.7"
-signal-hook = "0.4"
 clap = { version = "4.5", features = ["derive", "env", "help", "std", "usage"], default-features = false }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.104"
@@ -25,6 +24,9 @@ toml = "1.1.2"
 bitreq = { version = "0.3", features = ["https"] }
 toml_edit = { version = "0.25.12", features = ["serde"] }
 public-api = { version = "0.52.1", default-features = false, features = ["experimental-feature-that-can-be-removed-in-a-patch-release_re-export-rustdoc-types"] }
+
+[target.'cfg(not(windows))'.dependencies]
+signal-hook = "0.4"
 
 [lints]
 workspace = true
